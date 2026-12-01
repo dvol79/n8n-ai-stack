@@ -45,6 +45,7 @@ services:
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
       - PROVIDER_API_KEY=${PROVIDER_API_KEY}
       - DEFAULT_MODEL=${DEFAULT_MODEL}
+      - PROVIDER_API_BASE=${PROVIDER_API_BASE:-}
       - PORT=4000
     volumes:
       # Монтируем конфиг в точку, которую ожидает LiteLLM

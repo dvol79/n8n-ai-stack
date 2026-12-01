@@ -1,7 +1,12 @@
 model_list:
   - model_name: "universal-ai"
     litellm_params:
+      # Префикс провайдера задаётся в DEFAULT_MODEL (openrouter/, deepseek/, ollama/ ...).
+      # Для OpenAI-совместимых агрегаторов (RouterAI и т.п.) — openai/<модель> плюс адрес в PROVIDER_API_BASE:
+      # без префикса openai/ LiteLLM пойдёт напрямую к нативному провайдеру, а не к агрегатору.
       model: os.environ/DEFAULT_MODEL
+      # Пустая переменная для нативных провайдеров не мешает: LiteLLM подставит адрес по умолчанию
+      api_base: os.environ/PROVIDER_API_BASE
       api_key: os.environ/PROVIDER_API_KEY
 
 general_settings:

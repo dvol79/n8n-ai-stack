@@ -1,0 +1,859 @@
+{
+  "name": "RAG 1 — Загрузка документа в базу знаний (Qdrant + RouterAI)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 📥 Загрузка документа в базу знаний\n\n**Как пользоваться:** откройте форму — вкладка «Form» у ноды «Форма загрузки» (после Activate: `http://<host>:5678/form/f53ed15b-efc8-56ca-b1f0-ba2f15946767`). Выберите файл и нажмите кнопку; ответ появится там же после обработки. После обработки форма покажет, сколько фрагментов записано.\n\n**Форматы:** PDF с текстовым слоем, `.docx`, `.txt`, `.md`. Сканы без OCR и старый `.doc` не поддерживаются — сохраните их как `.docx` или PDF с текстом.\n\n**Что происходит:** текст → нарезка на фрагменты → embeddings через RouterAI (credential «RouterAI API (Bearer)») → коллекция Qdrant (credential «Qdrant API (api-key)»). Коллекция создаётся автоматически; повторная загрузка файла с тем же именем заменяет его старую версию.\n\n**Настройки** — нода «Настройки»: имя коллекции, модель embeddings, размерность (0 = 4096 у модели по умолчанию), размер и перекрытие фрагментов. Должны совпадать с нодой «Настройки» во втором workflow. ⚠️ Размерность нельзя менять после создания коллекции — понадобится новая коллекция и повторная загрузка.",
+        "height": 300,
+        "width": 1900,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -300
+      ],
+      "id": "a5934a1e-c65b-5e1f-bd88-db15bb4a8980",
+      "name": "Как пользоваться"
+    },
+    {
+      "parameters": {
+        "formTitle": "Загрузка документа в базу знаний",
+        "formDescription": "PDF с текстовым слоем, .docx, .txt или .md — до нескольких МБ",
+        "responseMode": "onReceived",
+        "authentication": "none",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "document",
+              "fieldType": "file",
+              "requiredField": true,
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf, .docx, .txt, .md"
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Загрузить в базу знаний"
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        -60,
+        300
+      ],
+      "id": "31872f69-26d4-5b74-8009-56c56915a73b",
+      "name": "Форма загрузки",
+      "webhookId": "f53ed15b-efc8-56ca-b1f0-ba2f15946767"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2c58ba12-4253-514e-a0fe-396cb0336879",
+              "name": "collection",
+              "value": "kb_docs",
+              "type": "string"
+            },
+            {
+              "id": "a87b2e61-9db5-5449-82a4-70ffe82bd0d3",
+              "name": "embedding_model",
+              "value": "qwen/qwen3-embedding-8b",
+              "type": "string"
+            },
+            {
+              "id": "825275b7-90cd-51f9-8b7e-a3d82b8a1213",
+              "name": "dimensions",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "577d63c4-6faf-52d7-b6df-04760ce7495c",
+              "name": "chunk_size",
+              "value": 1200,
+              "type": "number"
+            },
+            {
+              "id": "1a61bf0f-aa94-5659-958e-eec11b7d9bf6",
+              "name": "chunk_overlap",
+              "value": 150,
+              "type": "number"
+            },
+            {
+              "id": "860988f2-33ae-5457-88da-a5b31b76fd9b",
+              "name": "batch_size",
+              "value": 32,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "include": "all",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        160,
+        300
+      ],
+      "id": "287017f3-f57f-5ad8-a308-ba99eac6b11a",
+      "name": "Настройки"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Имя, расширение и тип загруженного файла; сам бинарник уходит дальше без изменений\n            const kinds = { pdf: 'pdf', docx: 'docx', txt: 'text', md: 'text' };\n            const out = [];\n            for (const item of $input.all()) {\n              const key = Object.keys(item.binary || {})[0];\n              if (!key) throw new Error('В данных формы нет файла: поле «document» должно быть типа File и обязательным');\n              const b = item.binary[key];\n              const source = (b.fileName || 'document').split(/[\\\\/]/).pop();\n              const ext = (source.includes('.') ? source.split('.').pop() : '').toLowerCase();\n              out.push({ json: { ...item.json, source, ext, kind: kinds[ext] || 'unsupported', size: b.fileSize }, binary: item.binary });\n            }\n            return out;",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        380,
+        300
+      ],
+      "id": "b793240a-dffe-58c8-8c88-9565315f9566",
+      "name": "Тип файла"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-pdf",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "PDF"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-docx",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "docx",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "DOCX"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-text",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "text",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TXT / MD"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Формат не поддерживается"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        600,
+        300
+      ],
+      "id": "c2ff1bec-b296-5b1b-b73a-0eea071792d5",
+      "name": "Формат файла?"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "document",
+        "options": {
+          "keepSource": "json"
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        100
+      ],
+      "id": "2a81eb09-c833-5f2c-b376-a79488fdd93a",
+      "name": "Текст из PDF"
+    },
+    {
+      "parameters": {
+        "jsCode": "// .docx — это zip-архив, а нода Compression распаковывает только .zip, поэтому переименовываем бинарник\n            const items = $input.all();\n            const out = [];\n            for (let i = 0; i < items.length; i++) {\n              const item = items[i];\n              const key = Object.keys(item.binary || {})[0];\n              const buf = await this.helpers.getBinaryDataBuffer(i, key);\n              const document = await this.helpers.prepareBinaryData(buf, `${item.json.source}.zip`, 'application/zip');\n              out.push({ json: { ...item.json }, binary: { document } });\n            }\n            return out;",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        260
+      ],
+      "id": "b6d7804a-668f-5ea1-91c0-6a2d111e58e9",
+      "name": "DOCX → ZIP"
+    },
+    {
+      "parameters": {
+        "operation": "decompress",
+        "binaryPropertyName": "document",
+        "outputPrefix": "data_",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        260
+      ],
+      "id": "89a8b3e6-5526-57d0-a0be-3fbc0460056f",
+      "name": "Распаковать DOCX"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Из распакованного .docx берём word/document.xml и вытаскиваем текст: абзацы, таблицы (ячейки через « | »)\n            function decode(s) {\n              return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&apos;/g, \"'\")\n                .replace(/&#(x[0-9a-fA-F]+|\\d+);/g, (m, g) => String.fromCodePoint(g[0].toLowerCase() === 'x' ? parseInt(g.slice(1), 16) : parseInt(g, 10)))\n                .replace(/&amp;/g, '&');\n            }\n            function paraText(xml) {\n              return [...xml.matchAll(/<w:p(?:\\s[^>]*)?>([\\s\\S]*?)<\\/w:p>|<w:p\\/>/g)].map(m => {\n                const p = m[1] || '';\n                return [...p.matchAll(/<w:t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/w:t>|<w:tab\\/>|<w:br\\/>/g)]\n                  .map(x => x[1] !== undefined ? decode(x[1]) : (x[0] === '<w:tab/>' ? '\\t' : '\\n')).join('');\n              });\n            }\n            const item = $input.first();\n            const entry = Object.entries(item.binary || {}).find(([k, b]) =>\n              `${b.directory || ''}/${b.fileName || ''}`.replace(/^\\//, '') === 'word/document.xml' || b.fileName === 'word/document.xml');\n            if (!entry) throw new Error('В архиве .docx нет word/document.xml — файл повреждён или это не документ Word');\n            const xml = (await this.helpers.getBinaryDataBuffer(0, entry[0])).toString('utf8');\n            // Таблицы: каждая строка — ячейки через « | »; текст подставляем фиктивным абзацем,\n            // чтобы он пережил следующий проход paraText (вне <w:p> он был бы отброшен)\n            const body = xml.replace(/<w:tbl(?:\\s[^>]*)?>([\\s\\S]*?)<\\/w:tbl>/g, (m, tbl) => {\n              const rows = [...tbl.matchAll(/<w:tr(?:\\s[^>]*)?>([\\s\\S]*?)<\\/w:tr>/g)].map(r =>\n                [...r[1].matchAll(/<w:tc(?:\\s[^>]*)?>([\\s\\S]*?)<\\/w:tc>/g)].map(c => paraText(c[1]).join(' ')).join(' | '));\n              const esc = rows.join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;');\n              return `<w:p><w:r><w:t xml:space=\"preserve\">${esc}</w:t></w:r></w:p>`;\n            });\n            const text = paraText(body).join('\\n').replace(/\\n{3,}/g, '\\n\\n').trim();\n            return [{ json: { text } }];",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        260
+      ],
+      "id": "12221480-ae2f-5f12-97a5-12c9a95ead5a",
+      "name": "XML → текст"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "document",
+        "destinationKey": "text",
+        "options": {
+          "keepSource": "json"
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        440
+      ],
+      "id": "b0972a34-54d4-506e-805c-2b757456f072",
+      "name": "Текст из TXT"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Нормализация текста и подсчёт «значащих» символов (у сканов без OCR текст пуст)\n            const out = [];\n            for (const item of $input.all()) {\n              let text = String(item.json.text ?? '');\n              text = text.replace(/\\r\\n?/g, '\\n')\n                .replace(/\\u00ad/g, '')\n                .replace(/(\\p{L})-\\n(\\p{L})/gu, '$1$2')\n                .replace(/[ \\t]+$/gm, '')\n                .replace(/[ \\t]{2,}/g, ' ')\n                .replace(/\\n{3,}/g, '\\n\\n');\n              const source = item.json.source || $('Тип файла').first().json.source;\n              out.push({ json: { ...item.json, source, text, chars: text.replace(/\\s+/g, '').length } });\n            }\n            return out;",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ],
+      "id": "f6d4f433-b9f5-5ecf-b718-279fbf4df4cb",
+      "name": "Очистить текст"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "04dcf40c-38e0-5a5b-9d6f-f431e2bc3007",
+              "leftValue": "={{ $json.chars >= 40 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "name": "filter.operator.boolean.true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1780,
+        300
+      ],
+      "id": "ede82491-0ae1-56d4-aec1-39258158eb87",
+      "name": "Текст найден?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8e13a797-2f21-5275-beee-10f88c66a996",
+              "name": "title",
+              "value": "=⚠️ Документ не загружен",
+              "type": "string"
+            },
+            {
+              "id": "798009df-c93d-5d7b-9cd7-bafe11d8ba60",
+              "name": "message",
+              "value": "=В файле «{{ $('Тип файла').first().json.source }}» не найден текст ({{ $json.chars }} значащих символов). Скорее всего, это скан без текстового слоя — сначала нужен OCR. Можно загрузить PDF с текстом, .docx, .txt или .md.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2000,
+        480
+      ],
+      "id": "eb488516-36bb-53fc-8979-935b7c9f210e",
+      "name": "Итог: текста нет"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Нарезка на фрагменты: по абзацам, длинные абзацы — по предложениям, между фрагментами — перекрытие\n            const cfg = $('Настройки').first().json;\n            const maxSize = Math.max(200, Number(cfg.chunk_size) || 1200);\n            const overlap = Math.min(Math.max(0, Number(cfg.chunk_overlap) || 0), Math.floor(maxSize / 3));\n            function splitLong(p) {\n              if (p.length <= maxSize) return [p];\n              const sentences = p.match(/[^.!?\\n]+[.!?…]+[\"»)]*\\s*|[^.!?\\n]+$/g) || [p];\n              const out = [];\n              let buf = '';\n              for (let s of sentences) {\n                while (s.length > maxSize) { if (buf) { out.push(buf.trim()); buf = ''; } out.push(s.slice(0, maxSize).trim()); s = s.slice(maxSize); }\n                if (buf && buf.length + s.length > maxSize) { out.push(buf.trim()); buf = ''; }\n                buf += s;\n              }\n              if (buf.trim()) out.push(buf.trim());\n              return out;\n            }\n            const out = [];\n            for (const item of $input.all()) {\n              const { text, source } = item.json;\n              const blocks = text.split(/\\n\\s*\\n+/).map(p => p.trim()).filter(Boolean).flatMap(splitLong);\n              const chunks = [];\n              let cur = '';\n              for (const b of blocks) {\n                if (cur && cur.length + b.length + 2 > maxSize) {\n                  chunks.push(cur);\n                  let tail = overlap > 0 ? cur.slice(-overlap) : '';\n                  const k = tail.indexOf('. ');\n                  if (k > 0) tail = tail.slice(k + 1);\n                  cur = (tail ? tail.trim() + '\\n' : '') + b;\n                } else {\n                  cur = cur ? cur + '\\n\\n' + b : b;\n                }\n              }\n              if (cur.trim()) chunks.push(cur.trim());\n              chunks.forEach((c, i) => out.push({ json: { chunk_index: i, text: c, source } }));\n            }\n            if (out.length === 0) throw new Error('Не получилось нарезать текст на фрагменты');\n            return out;",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        300
+      ],
+      "id": "dca62830-37b2-5be0-8f2e-0c4d7b345ea6",
+      "name": "Чанки"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Группируем фрагменты в пакеты: RouterAI принимает массив input за один запрос\n            const cfg = $('Настройки').first().json;\n            const size = Math.max(1, Number(cfg.batch_size) || 32);\n            const dims = Number(cfg.dimensions) || 0;\n            const chunks = $input.all();\n            const out = [];\n            for (let i = 0; i < chunks.length; i += size) {\n              const part = chunks.slice(i, i + size);\n              out.push({ json: {\n                body: { model: cfg.embedding_model, input: part.map(c => c.json.text), ...(dims > 0 ? { dimensions: dims } : {}) },\n                indexes: part.map(c => c.json.chunk_index),\n                sources: part.map(c => c.json.source),\n              } });\n            }\n            return out;",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        300
+      ],
+      "id": "a14a2553-141b-5550-b6e0-c3d3a435dfa1",
+      "name": "Пакеты"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://routerai.ru/api/v1/embeddings",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2440,
+        300
+      ],
+      "id": "4362343a-6b72-518d-aa47-16a38b9ffb8b",
+      "name": "Embeddings (RouterAI)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_ROUTERAI_CREDENTIAL_ID",
+          "name": "RouterAI API (Bearer)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Детерминированный UUID v4 из строки (хеш cyrb128): повторная загрузка того же файла\n// перезаписывает те же точки вместо дублирования. Внешние модули в Code-ноде недоступны.\nfunction uuidFrom(str) {\n  let h1 = 1779033703, h2 = 3144134277;\n  for (let i = 0; i < str.length; i++) {\n    const ch = str.charCodeAt(i);\n    h1 = Math.imul(h1 ^ ch, 3432918353); h1 = (h1 << 13) | (h1 >>> 19);\n    h2 = Math.imul(h2 ^ ch, 461845907); h2 = (h2 << 13) | (h2 >>> 19);\n  }\n  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507); h1 = Math.imul(h1 ^ (h1 >>> 13), 3266489909);\n  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507); h2 = Math.imul(h2 ^ (h2 >>> 13), 3266489909);\n  const hex = ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0') +\n    ((h1 ^ h2) >>> 0).toString(16).padStart(8, '0') + ((h1 + h2) >>> 0).toString(16).padStart(8, '0'));\n  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${(((parseInt(hex[16], 16)) & 0x3) | 0x8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;\n}\n            const cfg = $('Настройки').first().json;\n            const batches = $('Пакеты').all();\n            const bySource = {};\n            let dim = 0;\n            for (const [i, item] of $input.all().entries()) {\n              const data = item.json.data;\n              if (!Array.isArray(data) || data.length === 0) throw new Error('RouterAI не вернул embeddings: ' + JSON.stringify(item.json).slice(0, 300));\n              const meta = batches[item.pairedItem?.item ?? i].json;\n              if (data.length !== meta.sources.length) throw new Error(`RouterAI вернул ${data.length} embeddings на ${meta.sources.length} фрагментов`);\n              for (const row of data) {\n                const idx = row.index;\n                const source = meta.sources[idx];\n                dim = row.embedding.length;\n                (bySource[source] ||= []).push({\n                  id: uuidFrom(`${source}#${meta.indexes[idx]}`),\n                  vector: row.embedding,\n                  payload: { text: meta.body.input[idx], source, chunk_index: meta.indexes[idx] },\n                });\n              }\n            }\n            return Object.entries(bySource).map(([source, points]) => ({ json: { collection: cfg.collection, source, dim, points, count: points.length } }));",
+        "mode": "runOnceForAllItems"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        300
+      ],
+      "id": "b7703093-d112-59e0-82c5-b230d3fd6fa1",
+      "name": "Точки"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=http://qdrant:6333/collections/{{ $('Точки').all()[$itemIndex].json.collection }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ vectors: { size: $('Точки').all()[$itemIndex].json.dim, distance: 'Cosine' } }) }}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2880,
+        300
+      ],
+      "id": "6cd1de05-5ceb-56e8-8c65-0aebf2ea97c5",
+      "name": "Создать коллекцию",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_QDRANT_CREDENTIAL_ID",
+          "name": "Qdrant API (api-key)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://qdrant:6333/collections/{{ $('Точки').all()[$itemIndex].json.collection }}/points/delete?wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filter: { must: [{ key: 'source', match: { value: $('Точки').all()[$itemIndex].json.source } }] } }) }}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3100,
+        300
+      ],
+      "id": "665eb684-c5e9-5ff2-9dcf-b5e981316dc9",
+      "name": "Удалить старую версию",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_QDRANT_CREDENTIAL_ID",
+          "name": "Qdrant API (api-key)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=http://qdrant:6333/collections/{{ $('Точки').all()[$itemIndex].json.collection }}/points?wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ points: $('Точки').all()[$itemIndex].json.points }) }}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3320,
+        300
+      ],
+      "id": "df7c96e8-870e-559a-9de1-a48a7f866bd7",
+      "name": "Записать точки",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_QDRANT_CREDENTIAL_ID",
+          "name": "Qdrant API (api-key)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4022577e-2ebb-5de3-b386-d5d3c57dc56d",
+              "name": "title",
+              "value": "=✅ Документ загружен",
+              "type": "string"
+            },
+            {
+              "id": "b721aea2-d095-5f50-81c9-6c9e87e12633",
+              "name": "message",
+              "value": "=«{{ $('Точки').all()[$itemIndex].json.source }}» → {{ $('Точки').all()[$itemIndex].json.count }} фрагментов в коллекции «{{ $('Точки').all()[$itemIndex].json.collection }}» (размерность {{ $('Точки').all()[$itemIndex].json.dim }}).\n\nПомощник по базе знаний уже отвечает по этому документу.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3540,
+        300
+      ],
+      "id": "3b4bcfb7-86b3-5e13-a9e0-aa267371cea0",
+      "name": "Итог: загружено"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f919b654-bab0-545b-b9db-823c78bf2b1b",
+              "name": "title",
+              "value": "=⚠️ Формат не поддерживается",
+              "type": "string"
+            },
+            {
+              "id": "91664db9-728e-5ef8-bfdc-addd3495caf0",
+              "name": "message",
+              "value": "=Файл «{{ $json.source }}» не загружен: формат «{{ $json.ext }}» не поддерживается.\n\nЗагрузите PDF с текстовым слоем, .docx, .txt или .md. Старый формат .doc откройте в Word и сохраните как .docx или PDF.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        880,
+        620
+      ],
+      "id": "6015c89b-3fb3-51f2-a13f-d184498c65df",
+      "name": "Итог: формат не поддержан"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "={{ $json.title }}",
+        "completionMessage": "={{ $json.message }}"
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        3900,
+        440
+      ],
+      "id": "9f27d084-2e9f-5732-a7ee-bb044572c8fa",
+      "name": "Форма: результат"
+    }
+  ],
+  "connections": {
+    "Форма загрузки": {
+      "main": [
+        [
+          {
+            "node": "Настройки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Настройки": {
+      "main": [
+        [
+          {
+            "node": "Тип файла",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Тип файла": {
+      "main": [
+        [
+          {
+            "node": "Формат файла?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Формат файла?": {
+      "main": [
+        [
+          {
+            "node": "Текст из PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DOCX → ZIP",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Текст из TXT",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Итог: формат не поддержан",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Текст из PDF": {
+      "main": [
+        [
+          {
+            "node": "Очистить текст",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DOCX → ZIP": {
+      "main": [
+        [
+          {
+            "node": "Распаковать DOCX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Распаковать DOCX": {
+      "main": [
+        [
+          {
+            "node": "XML → текст",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "XML → текст": {
+      "main": [
+        [
+          {
+            "node": "Очистить текст",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Текст из TXT": {
+      "main": [
+        [
+          {
+            "node": "Очистить текст",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Очистить текст": {
+      "main": [
+        [
+          {
+            "node": "Текст найден?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Текст найден?": {
+      "main": [
+        [
+          {
+            "node": "Чанки",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Итог: текста нет",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Чанки": {
+      "main": [
+        [
+          {
+            "node": "Пакеты",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Пакеты": {
+      "main": [
+        [
+          {
+            "node": "Embeddings (RouterAI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings (RouterAI)": {
+      "main": [
+        [
+          {
+            "node": "Точки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Точки": {
+      "main": [
+        [
+          {
+            "node": "Создать коллекцию",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Создать коллекцию": {
+      "main": [
+        [
+          {
+            "node": "Удалить старую версию",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Удалить старую версию": {
+      "main": [
+        [
+          {
+            "node": "Записать точки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Записать точки": {
+      "main": [
+        [
+          {
+            "node": "Итог: загружено",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Итог: загружено": {
+      "main": [
+        [
+          {
+            "node": "Форма: результат",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Итог: текста нет": {
+      "main": [
+        [
+          {
+            "node": "Форма: результат",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Итог: формат не поддержан": {
+      "main": [
+        [
+          {
+            "node": "Форма: результат",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
