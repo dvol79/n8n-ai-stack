@@ -26,9 +26,11 @@ GigaChat-токенов, с порогом релевантности и с за
 
 Выражения `$env.*` внутри нод в n8n 2.49.7 **заблокированы**, поэтому ключи — только через credentials:
 
-1. **`LiteLLM (n8n stack)`** — тип **OpenAI API**:
-   - API Key: значение `LITELLM_MASTER_KEY` из `.env` (или выражение `={{ $env.LITELLM_MASTER_KEY }}`);
-   - Base URL: `http://litellm:4000` (не `localhost` — внутри сети Docker это другой хост);
+1. **`LiteLLM (n8n stack)`** — тип **OpenAI** (в диалоге *Create credential* ищется как приложение
+   «OpenAI»; внутри n8n это credential-тип OpenAI API):
+   - API Key: значение `LITELLM_MASTER_KEY` из `.env` как обычный текст (выражения запрещены — см. выше);
+   - Base URL: `http://litellm:4000` — замените предзаполненный `https://api.openai.com/v1`
+     (не `localhost` — внутри сети Docker это другой хост);
    - в модели чата потом выбирается `universal-ai`.
 2. **`RouterAI API (Bearer)`** — тип **Header Auth**:
    - Name: `Authorization`
@@ -62,7 +64,8 @@ GigaChat-токенов, с порогом релевантности и с за
 Косинусная близость: если помощник говорит «нет информации» по темам из базы — снизьте
 порог (0.35–0.4); если отвечает по посторонним темам — поднимите (0.55–0.6).
 
-**Activate** на обоих.
+**Activate** на обоих. Если позже будете править уже активный workflow — после сохранения
+активируйте его заново: в n8n 2.49.7 вебхуки исполняют опубликованную версию, а не черновик.
 
 ## 3. Как пользоваться
 
@@ -95,5 +98,8 @@ curl -s -X POST http://localhost:5678/webhook/ask \
   `api-key: <QDRANT_API_KEY>`), затем заново загрузить документы (коллекция пересоздастся
   с нужной размерностью).
 - Бэкап стека `./backup.sh` снимает и коллекции Qdrant; восстановление — `./restore.sh`.
-- LLM и модель меняются в `.env` (`DEFAULT_MODEL`, `PROVIDER_API_KEY`, `PROVIDER_API_BASE`)
-  с последующим `docker compose up -d litellm`; workflow и credentials не трогаются.
+- Chat-LLM и его модель меняются в `.env` (`DEFAULT_MODEL`, `PROVIDER_API_KEY`, `PROVIDER_API_BASE`)
+  с последующим `docker compose up -d litellm`; chat-workflow и его credential не трогаются.
+  Embeddings — исключение: они ходят в RouterAI напрямую, минуя LiteLLM. При смене ключа RouterAI
+  обновите credential «RouterAI API (Bearer)», при смене embeddings-модели — параметр `embedding_model`
+  в обоих workflow и пересоздайте коллекцию (изменится размерность векторов).

@@ -1,6 +1,6 @@
 Оптимизированный стек для локальной автоматизации с ИИ на базе **n8n**, **PostgreSQL**, **Qdrant** и **LiteLLM**.
 
-Архитектура специально спроектирована для эффективной работы на оборудовании с ограниченными ресурсами (например, Intel Core i5-3470S, 16 ГБ RAM), перенося тяжелые вычисления ИИ на внешний API через универсальный прокси-шлюз, что исключает vendor lock-in и позволяет мгновенно менять провайдера LLM без перенастройки workflows.
+Архитектура специально спроектирована для эффективной работы на оборудовании с ограниченными ресурсами, перенося тяжелые вычисления ИИ на внешний API через универсальный прокси-шлюз, что исключает vendor lock-in и позволяет мгновенно менять провайдера LLM без перенастройки workflows.
 
 ---
 
@@ -23,10 +23,10 @@
 
 | Сервис | Контейнер | Назначение | Потребление RAM (примерно) |
 |--------|-----------|------------|----------------------------|
-| **PostgreSQL** | `n8n_postgres` | Надежное хранение данных n8n (workflow, executions) | ~150 МБ |
-| **Qdrant** | `n8n_qdrant` | Локальная векторная база данных для RAG-сценариев | ~200–500 МБ |
-| **LiteLLM** | `n8n_litellm` | Универсальный OpenAI-совместимый API-шлюз | ~100–200 МБ |
-| **n8n** | `n8n_main` | Движок автоматизации и оркестрации | ~1–1.5 ГБ |
+| **PostgreSQL** | `n8n_ai_postgres` | Надежное хранение данных n8n (workflow, executions) | ~150 МБ |
+| **Qdrant** | `n8n_ai_qdrant` | Локальная векторная база данных для RAG-сценариев | ~200–500 МБ |
+| **LiteLLM** | `n8n_ai_litellm` | Универсальный OpenAI-совместимый API-шлюз | ~100–200 МБ |
+| **n8n** | `n8n_ai_app` | Движок автоматизации и оркестрации | ~1–1.5 ГБ |
 
 > **Итоговая нагрузка:** ~2–3 ГБ RAM, минимальная нагрузка на CPU.
 
@@ -38,8 +38,8 @@
 2. Утилита `openssl` (для генерации криптографически стойких ключей в `init.sh`).
 3. Утилита `curl` (снимки Qdrant в `backup.sh`; загрузка снимков и проверка готовности n8n в `restore.sh`).
 4. API-ключ от любого LLM-провайдера:
-   - [RouterAI](https://routerai.ru/) — российский агрегатор моделей (платежи в рублях)
-   - [OpenRouter](https://openrouter.ai/) — агрегатор с сотнями моделей
+  - [RouterAI](https://routerai.ru/) — российский агрегатор моделей (платежи в рублях)
+  - [OpenRouter](https://openrouter.ai/) — агрегатор с сотнями моделей
   - [DeepSeek](https://platform.deepseek.com/) — дешевый и мощный
   - [OpenAI](https://platform.openai.com/) — оригинал
   - Любой другой OpenAI-совместимый API
@@ -85,18 +85,17 @@ chmod +x init.sh backup.sh restore.sh
 Скрипт сгенерирует:
 - `POSTGRES_PASSWORD` — пароль для базы данных
 - `N8N_ENCRYPTION_KEY` — ключ шифрования n8n (критически важен!)
-- `N8N_BASIC_AUTH_PASSWORD` — пароль для базовой аутентификации
+- `QDRANT_API_KEY` — API-ключ для взаимодействия с Qdrant
+- `LITELLM_MASTER_KEY` — API-ключ шлюза LiteLLM (по нему n8n обращается к LiteLLM)
 
 > ⚠️ **ВАЖНО:** Сохраните выведенные в консоль ключи (особенно `N8N_ENCRYPTION_KEY`). После первого запуска n8n изменение этого ключа приведет к безвозвратной потере доступа ко всем сохраненным credentials.
 
 ### Шаг 3: Добавление недостающих ключей
 
-Откройте созданный файл `.env` и вручную добавьте ключ и модель для LiteLLM (они не генерируются автоматически):
+Откройте созданный файл `.env` и вручную заполните три переменные — их `init.sh` не генерирует
+(`LITELLM_MASTER_KEY` уже сгенерирован на шаге 2 и отдельно не трогается):
 
 ```env
-# --- LiteLLM (Универсальный шлюз) ---
-LITELLM_MASTER_KEY=sk-придумайте_любую_длинную_строку_для_шлюза
-
 # --- Провайдер ИИ (ОБЯЗАТЕЛЬНО!) ---
 PROVIDER_API_KEY=sk-or-v1-ваш_реальный_ключ_от_openrouter_или_другого_провайдера
 DEFAULT_MODEL=openrouter/deepseek/deepseek-chat
@@ -147,21 +146,38 @@ LiteLLM предоставляет **OpenAI-совместимый API**, поэ
 
 ### Создание Credentials
 
-1. Перейдите по прямой ссылке: [http://localhost:5678/credentials](http://localhost:5678/credentials)
-2. Нажмите **+ Add** (или Create new credential).
-3. В поиске выберите **OpenAI API**.
-4. Заполните поля:
-   - **API Key**: `={{ $env.LITELLM_MASTER_KEY }}`
-     *(Если n8n выдает ошибку при использовании выражения, просто скопируйте значение `LITELLM_MASTER_KEY` из файла `.env` и вставьте его сюда как обычный текст).*
-   - **Base URL**: `http://litellm:4000` *(имя сервиса в Docker-сети; `localhost` внутри контейнера n8n — это сам контейнер, а не шлюз)*
-5. Нажмите **Save**.
+1. Перейдите по прямой ссылке: [http://localhost:5678/home/credentials](http://localhost:5678/home/credentials)
+   (старая ссылка `/credentials` тоже работает — она ведёт на Overview с вкладкой Credentials).
+2. Нажмите **Create credential**.
+3. В диалоге «Add new credential» в поле **Search for app...** введите `OpenAI` и выберите пункт
+   **OpenAI** *(не «OpenRouter» и не «DeepSeek» — это credential'ы нативных провайдеров; шлюз должен
+   выглядеть для n8n как обычный OpenAI)*.
+4. В форме «OpenAI account» заполните поля:
+   - **API Key**: значение `LITELLM_MASTER_KEY` из файла `.env` — как обычный текст.
+     *(Выражение `={{ $env.LITELLM_MASTER_KEY }}` здесь не сработает: в n8n 2.49.7 доступ к переменным
+     окружения в выражениях заблокирован.)*
+   - **Base URL**: `http://litellm:4000` — замените предзаполненный `https://api.openai.com/v1`
+     *(имя сервиса в Docker-сети; `localhost` внутри контейнера n8n — это сам контейнер, а не шлюз)*.
+5. Нажмите **Save** — n8n сразу проверит соединение («Connection tested successfully»).
 
 ### Использование в workflows
 
-В любом AI-узле (например, **OpenAI**, **AI Agent** или **Chat Model**):
+В любом AI-узле (например, **AI Agent** или **Basic LLM Chain** с подключённой моделью
+**OpenAI Chat Model**):
 1. Выберите созданные credentials.
-2. В поле **Model** укажите: `universal-ai` (это имя задано в `litellm_config.yaml`).
+2. В поле **Model** укажите: `universal-ai` (это имя задано в `litellm_config.yaml`; в OpenAI Chat Model
+   модель выбирается по ID — «From ID», список подтягивается с шлюза).
 3. Готово! Запрос уйдет через LiteLLM к вашему провайдеру.
+
+Готовый минимальный пример — [docs/workflows/Пример — LLM через LiteLLM (universal-ai).json](docs/workflows/Пример%20—%20LLM%20через%20LiteLLM%20%28universal-ai%29.json)
+(вебхук → Basic LLM Chain → OpenAI Chat Model с `universal-ai`; проверен прогоном на n8n 2.49.7):
+импортируйте, выберите в ноде «LiteLLM (OpenAI Chat Model)» свой credential, Activate и:
+
+```bash
+curl -s -X POST http://localhost:5678/webhook/universal-ai-demo \
+  -H 'Content-Type: application/json' \
+  -d '{"question": "Привет!"}'
+```
 
 ---
 
@@ -302,7 +318,7 @@ curl -s -H "Authorization: Bearer ${LITELLM_MASTER_KEY}" http://localhost:4000/m
 
 **Симптом:** n8n не запускается, в логах повторяется ошибка:
 ```
-Error: Mismatching encryption keys. The encryption key in the settings file 
+Error: Mismatching encryption keys. The encryption key in the settings file
 /home/node/.n8n/config does not match the N8N_ENCRYPTION_KEY env var.
 ```
 
@@ -331,7 +347,7 @@ docker compose up -d
 
 **Симптом:** в логах LiteLLM:
 ```
-litellm.BadRequestError: LLM Provider NOT provided. 
+litellm.BadRequestError: LLM Provider NOT provided.
 Pass in the LLM provider you are trying to call. You passed model=\${DEFAULT_MODEL}
 ```
 
@@ -383,7 +399,7 @@ litellm.proxy.proxy_server.user_api_key_auth(): Exception occured - No connected
 
 **Симптом:** при запуске `./backup.sh`:
 ```
-Ошибка: файл .env не найден в 
+Ошибка: файл .env не найден в
 ```
 
 **Причина:** В старых версиях скрипта переменная `SCRIPT_DIR` использовалась **до** своего объявления.
@@ -395,22 +411,24 @@ litellm.proxy.proxy_server.user_api_key_auth(): Exception occured - No connected
 ### ❌ Не могу найти раздел "Credentials" в интерфейсе n8n
 
 **Решение:**
-1. Используйте прямую ссылку: [http://localhost:5678/credentials](http://localhost:5678/credentials)
-2. Или создайте credential прямо из узла: добавьте на канвас узел **OpenAI** → нажмите на поле Credential → **Create New**.
+1. Раздел переехал: **Overview → вкладка Credentials**
+   ([http://localhost:5678/home/credentials](http://localhost:5678/home/credentials)).
+2. Или создайте credential прямо из узла: добавьте на канвас нужный AI-узел → нажмите на поле
+   Credential → создайте новый.
 
 ---
 
-### ❌ n8n не видит переменные окружения из `.env`
+### ❌ Выражение `={{ $env.LITELLM_MASTER_KEY }}` не работает
 
-**Симптом:** выражение `={{ $env.LITELLM_MASTER_KEY }}` возвращает пустое значение.
+**Симптом:** выражение `$env.*` в credentials или узле возвращает пустое значение либо ошибку
+«access to env vars denied».
 
-**Решение:**
-1. Убедитесь, что переменная действительно есть в `.env` и контейнер был перезапущен после её добавления:
-   ```bash
-   docker compose down
-   docker compose up -d
-   ```
-2. Если выражения в credentials не работают, вставьте значение напрямую из `.env` как обычный текст.
+**Причина:** в n8n 2.49.7 доступ к переменным окружения в выражениях заблокирован
+(`N8N_BLOCK_ENV_ACCESS_IN_NODE=true` по умолчанию).
+
+**Решение:** вставляйте значения из `.env` (например, `LITELLM_MASTER_KEY`) в credentials как
+обычный текст. Ключ провайдера `PROVIDER_API_KEY` при этом в n8n вообще не нужен — он живёт только
+в `.env` и контейнере LiteLLM.
 
 ---
 
@@ -425,7 +443,8 @@ docker compose up -d
 # Остановка всех сервисов
 docker compose down
 
-# Перезапуск конкретного сервиса
+# Перезапуск конкретного сервиса (restart НЕ перечитывает .env и compose —
+# после правок переменных используйте docker compose up -d <сервис>)
 docker compose restart litellm
 docker compose restart n8n
 
@@ -455,11 +474,11 @@ docker compose logs -f
 # Статус всех контейнеров
 docker compose ps
 
-# Проверка здоровья PostgreSQL
-docker exec n8n_postgres pg_isready -U n8n_user -d n8n_db
+# Проверка здоровья PostgreSQL (пользователь и БД — POSTGRES_USER и POSTGRES_DB из .env)
+docker exec n8n_ai_postgres pg_isready -U n8n -d n8n
 
-# Проверка доступности LiteLLM
-curl http://localhost:4000/health
+# Проверка доступности LiteLLM (/health без ключа отвечает 401 — он требует Authorization)
+curl http://localhost:4000/health/liveliness
 ```
 
 ### Доступ к Web UI

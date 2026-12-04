@@ -1,0 +1,127 @@
+{
+  "name": "Пример — LLM через LiteLLM (universal-ai)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Пример: LLM через LiteLLM (`universal-ai`)\n\nМинимальный workflow к разделу «Настройка n8n с LiteLLM» в README: вебхук → Basic LLM Chain → OpenAI Chat Model с моделью `universal-ai`.\n\n**Перед запуском:** нужен credential типа «OpenAI» — на странице Credentials нажмите Create credential и в диалоге «Add new credential» найдите приложение **OpenAI** (не «OpenRouter» и не «DeepSeek» — это credential'ы нативных провайдеров). В форме «OpenAI account»: API Key — значение `LITELLM_MASTER_KEY` из `.env` (выражения `$env.*` в n8n 2.49.7 заблокированы — вставляйте как текст); Base URL — `http://litellm:4000` (замените предзаполненный `https://api.openai.com/v1`). После импорта выберите этот credential в ноде «LiteLLM (OpenAI Chat Model)» — модель `universal-ai` уже выбрана (From ID).\n\n**Запуск:** Activate, затем:\n`curl -s -X POST http://localhost:5678/webhook/universal-ai-demo -H 'Content-Type: application/json' -d '{\"question\": \"Скажи привет одной фразой\"}'` — в ответ придёт текст от LLM.\n\nСмена провайдера — в `.env` (`DEFAULT_MODEL`, `PROVIDER_API_KEY`, `PROVIDER_API_BASE`) с последующим `docker compose up -d litellm`; этот workflow менять не нужно.",
+        "height": 420,
+        "width": 1100,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-60, -340],
+      "id": "5f3c90a2-6d41-4e8b-9a0c-1b2d3e4f5a6b",
+      "name": "Как пользоваться"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "universal-ai-demo",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [-60, 220],
+      "id": "7c2d81b3-0f5a-4c9e-8b1d-2a3b4c5d6e7f",
+      "name": "Вопрос"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.question }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "Ты — краткий ассистент. Отвечай по-русски, одной-двумя фразами, без Markdown-разметки."
+            }
+          ]
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [260, 220],
+      "id": "9a4b52c6-1e6f-4d0a-b2c3-3d4e5f6a7b8c",
+      "name": "Ответ LLM"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "universal-ai",
+          "mode": "id"
+        },
+        "responsesApiEnabled": false,
+        "builtInTools": {},
+        "options": {
+          "temperature": 0.2,
+          "timeout": 120000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [260, 520],
+      "id": "c1d8e3f4-2a9b-4e5c-a6d7-4e5f6a7b8c9d",
+      "name": "LiteLLM (OpenAI Chat Model)",
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_LITELLM_CREDENTIAL_ID",
+          "name": "LiteLLM (n8n stack)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [520, 220],
+      "id": "e5f9a0b1-3c8d-4f2e-b7a8-5f6a7b8c9d0e",
+      "name": "Ответ"
+    }
+  ],
+  "connections": {
+    "Вопрос": {
+      "main": [
+        [
+          {
+            "node": "Ответ LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LiteLLM (OpenAI Chat Model)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Ответ LLM",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ответ LLM": {
+      "main": [
+        [
+          {
+            "node": "Ответ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
